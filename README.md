@@ -9,7 +9,7 @@ pip install git+https://github.com/xtraocr/xtra-ocr-python
 export XTRA_KEY=xk_live_...   # create a key at https://xtraocr.com/signup
 ```
 
-The [examples](examples/) folder has curl and Python scripts that call the API directly.
+The [examples](examples/) folder has a short Python script that calls the API directly.
 
 ## Python
 
