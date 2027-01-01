@@ -2,7 +2,7 @@
 import json
 import sys
 
-from .client import XtraError, parse
+from .client import VERSION, XtraError, parse
 
 TOOL = {
     "name": "read_document",
@@ -29,7 +29,7 @@ def handle(msg):
     if method == "initialize":
         reply["result"] = {"protocolVersion": params.get("protocolVersion", "2025-06-18"),
                            "capabilities": {"tools": {}},
-                           "serverInfo": {"name": "xtra-ocr", "version": "0.1.0"}}
+                           "serverInfo": {"name": "xtra-ocr", "version": VERSION}}
     elif method == "ping":
         reply["result"] = {}
     elif method == "tools/list":
