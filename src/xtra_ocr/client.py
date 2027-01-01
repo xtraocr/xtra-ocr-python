@@ -5,6 +5,7 @@ import urllib.error
 import urllib.request
 import uuid
 
+VERSION = "0.1.1"
 BASE_URL = "https://xtraocr.com"
 SIGNATURES = (b"%PDF-", b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"II*\x00", b"MM\x00*")
 
@@ -16,9 +17,10 @@ class XtraError(Exception):
 
 
 def _request(url, key, data=None, content_type=None, retries=3, timeout=130):
-    headers = {"Authorization": "Bearer " + key, "User-Agent": "xtra-ocr-python/0.1.0"}
+    headers = {"Authorization": "Bearer " + key, "User-Agent": "xtra-ocr-python/" + VERSION}
     if content_type:
         headers["Content-Type"] = content_type
+    timed_out = False
     for attempt in range(retries + 1):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers), timeout=timeout) as r:
@@ -29,8 +31,11 @@ def _request(url, key, data=None, content_type=None, retries=3, timeout=130):
                 code, message = err.get("code", ""), err.get("message", "")
             except (ValueError, KeyError, TypeError, AttributeError):
                 code, message = "http_error", str(e.reason)
-            if e.code not in (429, 503) or code == "quota_exceeded" or attempt == retries:
+            # A read stopped by the time limit took the full 120 seconds: try it once more, not three times.
+            give_up = code == "quota_exceeded" or (code == "time_limit_exceeded" and timed_out)
+            if e.code not in (429, 503) or give_up or attempt == retries:
                 raise XtraError(e.code, code, message) from None
+            timed_out = timed_out or code == "time_limit_exceeded"
             try:
                 wait = float(e.headers.get("Retry-After", 2))
             except ValueError:
@@ -58,7 +63,11 @@ def _multipart(path, fields):
 def parse(path, pages=None, outputs="markdown", api_key=None, base_url=BASE_URL, job_timeout=900, poll=1.0):
     """Read a PDF or an image and return the API result (dict with "markdown" and "pages").
 
-    Short documents use POST /v1/parse; documents too long for it go through /v1/jobs.
+    One call to POST /v1/parse reads up to 1,000 pages, from a file of up to 99 MB, in 120 seconds at most.
+    Past that, the API answers 429 time_limit_exceeded and bills nothing. The call is tried once more, then
+    XtraError is raised: read fewer pages at a time with pages, such as "1-500" then "501-1000".
+
+    job_timeout and poll are ignored. They are kept so that code written for 0.1.0 still runs.
     """
     key = api_key or os.environ.get("XTRA_KEY")
     if not key:
@@ -67,20 +76,4 @@ def parse(path, pages=None, outputs="markdown", api_key=None, base_url=BASE_URL,
     if pages:
         fields["pages"] = pages
     body, content_type = _multipart(path, fields)
-    try:
-        return _request(base_url + "/v1/parse", key, body, content_type)
-    except XtraError as e:
-        if e.code != "too_long_for_sync":
-            raise
-    job = _request(base_url + "/v1/jobs", key, body, content_type)
-    url = f"{base_url}/v1/jobs/{job['id']}"
-    end = time.monotonic() + job_timeout
-    while time.monotonic() < end:
-        state = _request(url, key)
-        if state["status"] == "succeeded":
-            return _request(url + "/result", key)
-        if state["status"] in ("failed", "canceled"):
-            err = state.get("error") or {}
-            raise XtraError(200, err.get("code", state["status"]), err.get("message", "the job did not finish"))
-        time.sleep(poll)
-    raise XtraError(408, "job_timeout", f"job {job['id']} is still running")
+    return _request(base_url + "/v1/parse", key, body, content_type)
