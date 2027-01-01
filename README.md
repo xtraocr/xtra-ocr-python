@@ -18,6 +18,12 @@ from xtra_ocr import parse
 print(parse("report.pdf")["markdown"])
 ```
 
+One call reads up to 1,000 pages, from a file of up to 99 MB, in 120 seconds at most. If a document needs more time, `parse` tries once more, then raises `XtraError` with the code `time_limit_exceeded`; nothing is billed. Read it in several calls:
+
+```python
+parts = [parse("big.pdf", pages=p)["markdown"] for p in ("1-500", "501-1000")]
+```
+
 ## MCP server (Claude Desktop, Cursor and other MCP clients)
 
 ```json
